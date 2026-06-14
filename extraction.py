@@ -13,7 +13,10 @@ import os
 import re
 
 # Vision model is loaded lazily; these flags let the app report which path ran.
-VISION_MODEL_ID = os.environ.get("VISION_MODEL_ID", "openbmb/MiniCPM-V-2_6")
+# MiniCPM-V-4.6 is the newest MiniCPM-V and is transformers-native (uses the
+# standard AutoModelForImageTextToText API). The older 2_6 relied on a custom
+# .chat() method that breaks on recent transformers.
+VISION_MODEL_ID = os.environ.get("VISION_MODEL_ID", "openbmb/MiniCPM-V-4.6")
 VISION_FALLBACK_ID = "Qwen/Qwen2.5-VL-7B-Instruct"
 
 VISION_PROMPT = """You are reading one page of an Indian bank statement. Extract EVERY transaction row into JSON.
@@ -157,7 +160,7 @@ def _rows_from_table(table, out):
 # --------------------------------------------------------------------------- #
 # Vision path (MiniCPM-V) -- optional, GPU-backed
 # --------------------------------------------------------------------------- #
-_VISION = {"model": None, "tokenizer": None, "id": None}
+_VISION = {"model": None, "processor": None, "id": None}
 
 
 def vision_available():
@@ -177,19 +180,21 @@ def vision_available():
 def _load_vision():
     if _VISION["model"] is not None:
         return
-    import torch
-    from transformers import AutoModel, AutoTokenizer
-    model_id = VISION_MODEL_ID
+    from transformers import AutoModelForImageTextToText, AutoProcessor
+
+    def _load(model_id):
+        processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
+        model = AutoModelForImageTextToText.from_pretrained(
+            model_id, trust_remote_code=True, dtype="auto", device_map="auto")
+        return model, processor
+
     try:
-        model = AutoModel.from_pretrained(
-            model_id, trust_remote_code=True, torch_dtype=torch.bfloat16)
-        tok = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
+        model_id = VISION_MODEL_ID
+        model, processor = _load(model_id)
     except Exception:
         model_id = VISION_FALLBACK_ID
-        model = AutoModel.from_pretrained(
-            model_id, trust_remote_code=True, torch_dtype=torch.bfloat16)
-        tok = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True)
-    _VISION.update(model=model, tokenizer=tok, id=model_id)
+        model, processor = _load(model_id)
+    _VISION.update(model=model, processor=processor, id=model_id)
 
 
 def _pdf_to_images(path, max_pages=5):
@@ -219,7 +224,7 @@ def extract_from_images(images):
 try:
     import spaces
 
-    @spaces.GPU(duration=120)
+    @spaces.GPU(duration=180)        # first call also loads the ~8B model
     def _run_vision(images):
         return _run_vision_impl(images)
 except Exception:
@@ -228,20 +233,44 @@ except Exception:
 
 
 def _run_vision_impl(images):
-    """Actual inference: load model, move to GPU once, loop over pages."""
+    """Actual inference: load model once (device_map=auto), loop over pages.
+
+    Uses the standard transformers multimodal API (apply_chat_template +
+    generate), which works for MiniCPM-V-4.6 and the Qwen2.5-VL fallback alike.
+    """
     import torch
     _load_vision()
-    model, tok = _VISION["model"], _VISION["tokenizer"]
-    if torch.cuda.is_available():
-        model = model.to("cuda")
-    model.eval()
+    model, processor = _VISION["model"], _VISION["processor"]
+    is_minicpm = "minicpm" in (_VISION["id"] or "").lower()
 
     txns = []
     for img in images:
-        msgs = [{"role": "user", "content": [img, VISION_PROMPT]}]
+        messages = [{"role": "user", "content": [
+            {"type": "image", "image": img},
+            {"type": "text", "text": VISION_PROMPT},
+        ]}]
+        tmpl_kwargs = dict(tokenize=True, add_generation_prompt=True,
+                           return_dict=True, return_tensors="pt")
+        gen_kwargs = dict(max_new_tokens=2048, do_sample=False)
+        if is_minicpm:
+            # MiniCPM-V-4.6-specific knobs (ignored by other models).
+            tmpl_kwargs.update(downsample_mode="16x", max_slice_nums=36)
+            gen_kwargs.update(downsample_mode="16x")
+        try:
+            inputs = processor.apply_chat_template(messages, **tmpl_kwargs).to(model.device)
+        except TypeError:
+            # model doesn't accept the MiniCPM knobs -> retry plain
+            for k in ("downsample_mode", "max_slice_nums"):
+                tmpl_kwargs.pop(k, None)
+                gen_kwargs.pop(k, None)
+            inputs = processor.apply_chat_template(messages, **tmpl_kwargs).to(model.device)
+
         with torch.no_grad():
-            out = model.chat(image=None, msgs=msgs, tokenizer=tok)
-        txns.extend(_parse_model_json(out))
+            out = model.generate(**inputs, **gen_kwargs)
+        trimmed = [o[len(i):] for i, o in zip(inputs["input_ids"], out)]
+        text = processor.batch_decode(
+            trimmed, skip_special_tokens=True, clean_up_tokenization_spaces=False)[0]
+        txns.extend(_parse_model_json(text))
 
     meta = {"path": "vision", "pages": len(images),
             "engine": _VISION["id"], "gpu_used": bool(torch.cuda.is_available())}

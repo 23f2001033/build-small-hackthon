@@ -82,10 +82,20 @@ def apply_edits(transactions, df):
 # --------------------------------------------------------------------------- #
 # Core processing
 # --------------------------------------------------------------------------- #
-def process_file(file_path, progress=gr.Progress()):
-    """Run the full pipeline on an uploaded/sample file."""
+def process_file(file_path, sample_label, progress=gr.Progress()):
+    """Run the full pipeline on an uploaded file or a chosen bundled sample.
+
+    An uploaded file takes priority; otherwise fall back to the sample dropdown.
+    """
+    if not file_path:
+        file_path = SAMPLE_FILES.get(sample_label)
     if not file_path:
         return (None, gr.update(), "Please upload a file or pick a sample first.",
+                "", "")
+    if not os.path.exists(file_path):
+        return (None, gr.update(),
+                f"❌ Sample file missing on the server: `{file_path}`. "
+                "Make sure the `samples/` folder was uploaded to the Space.",
                 "", "")
 
     t0 = time.time()
@@ -130,10 +140,6 @@ def process_file(file_path, progress=gr.Progress()):
              f"Net ₹{stats['net']:,.2f}")
 
     return transactions, df, status, recon["banner"], chips
-
-
-def on_sample(sample_label):
-    return SAMPLE_FILES.get(sample_label)
 
 
 def make_excel(transactions, df):
@@ -218,9 +224,8 @@ def build_ui():
                 "utilities too.*")
 
         # Wiring
-        sample_dd.change(on_sample, inputs=sample_dd, outputs=file_in)
         process_btn.click(
-            process_file, inputs=file_in,
+            process_file, inputs=[file_in, sample_dd],
             outputs=[state, table, status, banner, chips])
         xlsx_btn.click(make_excel, inputs=[state, table], outputs=xlsx_out)
         xml_btn.click(make_xml, inputs=[state, table, bank_ledger], outputs=xml_out)

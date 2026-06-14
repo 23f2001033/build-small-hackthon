@@ -62,10 +62,14 @@ exactly one of debit/credit, and the category is always from a fixed closed set.
 
 | Job | Model | Params | Fallback |
 |---|---|---|---|
-| Vision extraction (scans/photos) | `openbmb/MiniCPM-V-2_6` | ~8B | `Qwen/Qwen2.5-VL-7B-Instruct` |
+| Vision extraction (scans/photos) | `openbmb/MiniCPM-V-4.6` | ~8B | `Qwen/Qwen2.5-VL-7B-Instruct` |
 | Text categorization | `openbmb/MiniCPM3-4B` | ~4B | `Qwen/Qwen3-4B-Instruct` |
 
-**MiniCPM-V-2_6 (8B) + MiniCPM3-4B (4B) = 12B total — well under the 32B cap ✅**
+**MiniCPM-V-4.6 (8B) + MiniCPM3-4B (4B) = 12B total — well under the 32B cap ✅**
+
+> MiniCPM-V-4.6 is the newest MiniCPM-V and is transformers-native (standard
+> `AutoModelForImageTextToText` API), so it loads cleanly on current
+> `transformers` — unlike the older 2_6 which needed a custom `.chat()` method.
 
 - Digital PDFs use **no model at all** (pdfplumber text-layer extraction) — free, fast, zero GPU.
 - A **rules layer** classifies the obvious majority of transactions *before* any

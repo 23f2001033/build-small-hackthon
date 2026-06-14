@@ -1,0 +1,22 @@
+# --- Core app (CPU, no GPU needed for the digital-PDF demo) ---
+gradio>=6.0
+pdfplumber>=0.11
+pandas>=2.0
+openpyxl>=3.1
+Pillow>=10.0
+reportlab>=4.0          # sample-statement generator
+lxml>=5.0               # XML validation in tests
+
+# --- Models (OpenBMB MiniCPM-first) — used on the ZeroGPU Space ---
+# The app degrades gracefully to rules-only + pdfplumber if these are absent.
+# NOTE: ZeroGPU requires torch >= 2.8.0 (do NOT lower this pin).
+spaces>=0.30
+torch>=2.8
+torchvision>=0.23
+transformers>=4.44
+accelerate>=0.33
+sentencepiece>=0.2
+timm>=1.0               # required by MiniCPM-V vision tower
+
+# --- Dev / tests ---
+pytest>=8.0

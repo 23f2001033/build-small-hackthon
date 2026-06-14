@@ -152,6 +152,6 @@ persistence.
 
 ## Submission links
 
-- 🎥 **Demo video:** _TODO — add link before submission_
-- 📣 **Social post:** _TODO — add link before submission_
-- 🤗 **Space:** _TODO — public Space URL inside `build-small-hackathon` org_
+- 🤗 **Live Space:** https://huggingface.co/spaces/build-small-hackathon/statementsetu
+- 🎥 **Demo video:** https://drive.google.com/file/d/1BWeGu5ilzGpJjMojouWZ01ZIZ8eha4wL/view?usp=sharing
+- 📣 **Social post (LinkedIn):** https://www.linkedin.com/posts/aman-maurya-2a394924b_buildsmallhackathon-minicpm-openbmb-ugcPost-7472064492315762689-kAC3/
